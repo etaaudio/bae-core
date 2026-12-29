@@ -22,6 +22,10 @@ jobs:
       - uses: actions/checkout@v5
       - run: cargo build --release --locked && mkdir -p dist && cp target/release/bae_ffi.dll dist/
       - run: CC=clang LDLIBS='' sh tests/run.sh "$(cygpath -w "$PWD/dist/bae_ffi.dll")"
+      - name: Needs nothing but Windows (no Visual C++ runtime)
+        run: |
+          deps=$(llvm-objdump -p dist/bae_ffi.dll | grep 'DLL Name') && echo "$deps"
+          ! echo "$deps" | grep -i -E 'vcruntime|msvcp|api-ms-win-crt'
       - uses: actions/upload-artifact@v4
         with: { name: bae-addon-windows, path: dist/bae_ffi.dll }
 
@@ -42,7 +46,7 @@ jobs:
         run: |
           mkdir -p "$HOME/Library/Caches/eta-mac-updates"
           lockf -k "$HOME/Library/Caches/eta-mac-updates/lock" nice -n 15 sh -c 'sh packaging/mac-build.sh && sh tests/run.sh dist/libbae_ffi.dylib'
-          codesign -dv dist/libbae_ffi.dylib 2>&1 | grep -x 'Authority=ETA Audio' || { echo "::error::not signed with ETA's key"; exit 1; }
+          codesign -dvv dist/libbae_ffi.dylib 2>&1 | grep -x 'Authority=ETA Audio' || { echo "::error::not signed with ETA's key"; exit 1; }
       - uses: actions/download-artifact@v5
         with: { name: bae-addon-windows, path: dist }
       - name: SHA256SUMS, signed

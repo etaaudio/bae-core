@@ -46,6 +46,7 @@ done
 blob "$cd_at" 4208856066 "$tmp/cd"    # 0xfade0c02
 blob "$cms_at" 4208855809 "$tmp/cms"  # 0xfade0b01
 dd if="$tmp/cms" of="$tmp/cms.der" bs=8 skip=1 2>/dev/null
+[ -s "$tmp/cms.der" ] || fail "SHA256SUMS.sig has no signature (ad hoc?)"
 
 # -noverify: ETA's certificate is self-signed, so it's trusted by its fingerprint, not by a chain.
 openssl cms -verify -binary -inform DER -in "$tmp/cms.der" -content "$tmp/cd" -noverify -signer "$tmp/signer" -out /dev/null 2>"$tmp/err" ||
@@ -57,7 +58,7 @@ cd_size=$(size "$tmp/cd") at=$(u32 "$tmp/cd" 16) slots=$(u32 "$tmp/cd" 28) limit
 [ "$(u8 "$tmp/cd" 36)" = 32 ] && [ "$(u8 "$tmp/cd" 37)" = 2 ] || fail "SHA256SUMS.sig's CodeDirectory isn't SHA-256"
 [ "$limit" = "$(size SHA256SUMS)" ] || fail "SHA256SUMS is not the file that was signed"
 if [ "$log" = 0 ]; then page=$limit; else page=$((1 << log)); fi
-[ "$slots" = $(((limit + page - 1) / page)) ] && [ $((at + 32 * slots)) -le "$cd_size" ] || fail "SHA256SUMS.sig is damaged"
+[ "$page" -gt 0 ] && [ "$slots" = $(((limit + page - 1) / page)) ] && [ $((at + 32 * slots)) -le "$cd_size" ] || fail "SHA256SUMS.sig is damaged"
 i=0
 while [ "$i" -lt "$slots" ]; do
     signed=$(od -An -tx1 -v -j $((at + 32 * i)) -N 32 "$tmp/cd" | tr -d ' \n')
