@@ -15,10 +15,10 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same branch cancels the older run: Mac runners are scarce.
+# A newer push to a pull request cancels its older run. Each commit of main and release/* keeps its own: a merge must not cancel the one before.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   linux:
@@ -30,36 +30,17 @@ jobs:
       - run: shellcheck -s sh packaging/*.sh tests/*.sh
       - run: cargo build --release --locked && sh tests/run.sh target/release/libbae_ffi.so
 
-  macos:
-    # Our own Mac (self-hosted): never a pull request from someone else's copy, whose code would run on it.
-    # Only once bae-core has one: the repository variable ETA_MAC is true when an eta-mac runner is registered for it.
-    # Until then the job is skipped, not queued, and macos-hosted below carries the Mac tests.
-    if: vars.ETA_MAC == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    name: macOS (our own Mac)
-    permissions: { contents: read, statuses: write }
-    runs-on: [self-hosted, macOS, ARM64, eta-mac]
-    steps:
-      - uses: actions/checkout@v5
-        with: { ref: '${{ inputs.ref }}' }
-      - name: Signed universal dylib and every test
-        run: |
-          mkdir -p "$HOME/Library/Caches/eta-mac-updates"   # one Mac test at a time, with packaging/mac-updates.sh's lock: a busy Mac fails the timing tests
-          lockf -k "$HOME/Library/Caches/eta-mac-updates/lock" nice -n 15 sh -c 'sh packaging/mac-build.sh && sh tests/run.sh dist/libbae_ffi.dylib'
-      - uses: actions/upload-artifact@v4
-        with: { name: bae-addon-macos, path: dist/libbae_ffi.dylib }
-      - name: Record it on the commit
-        if: success() || failure()
-        env:   # a pull request's own commit (HEAD is GitHub's merge of it), as packaging/mac-updates.sh looks there
-          GH_TOKEN: ${{ github.token }}
-          STATE: ${{ job.status == 'success' && 'success' || 'failure' }}
-          SHA: ${{ github.event.pull_request.head.sha }}
-        run: gh api "repos/$GITHUB_REPOSITORY/statuses/${SHA:-$(git rev-parse HEAD)}" -f context=Mac -f state="$STATE" -f description="bae-core's tests on our own Mac (CI)" --silent
-
-  # GitHub's Mac, also once bae-core has our own: the same build and tests, ad hoc signed, and the signing scripts with a
-  # throwaway key that, like ETA's, only codesign may use.
+  scope:
+    uses: etaaudio/eta-protocol/.github/workflows/mac-scope.yml@6af5d07d4902d2643125672e3f54f03e1a465f10
+    with: { ignore: '*.md .github/workflows/[!c]*' }
+  # Ad hoc signed, and the signing scripts with a throwaway key that, like ETA's, only codesign may use. release.yml signs with ETA's own, on our Mac.
   macos-hosted:
+    needs: scope
+    # GitHub's Mac. If none comes within 15 minutes, ci-mac-again.yml asks again.
+    if: ${{ !cancelled() && needs.scope.outputs.mac != 'false' }}
     name: macOS (GitHub-hosted)
-    runs-on: macos-latest
+    runs-on: macos-26
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
         with: { ref: '${{ inputs.ref }}' }
