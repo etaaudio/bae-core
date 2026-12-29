@@ -50,6 +50,19 @@ jobs:
       - run: sh tests/sign_test.sh dist
         timeout-minutes: 5   # a keychain that asks would wait for ever
 
+  macos-arm64:   # the same tests as Apple Silicon programs, which an Intel Mac can't run
+    needs: macos-hosted   # after it, so that this one's wait for a machine doesn't hold it up
+    name: macOS (Apple Silicon)
+    runs-on: ${{ contains('1 3 5 7 9 11', github.run_attempt) && 'macos-26' || 'macos-15' }}
+    timeout-minutes: 60
+    env: { DEVELOPER_DIR: /Applications/Xcode_26.3.app }   # on both
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: '${{ inputs.ref }}' }
+      - run: sh packaging/mac-build.sh && sh tests/run.sh dist/libbae_ffi.dylib
+      - run: sh tests/sign_test.sh dist
+        timeout-minutes: 5   # a keychain that asks would wait for ever
+
   windows:
     name: Windows (x64)
     runs-on: windows-latest

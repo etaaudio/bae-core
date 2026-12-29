@@ -29,9 +29,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: bae-addon-windows, path: dist/bae_ffi.dll }
 
-  macos:   # tested here, not on our own Mac: that one only builds and signs
-    name: macOS (GitHub-hosted)
-    runs-on: ${{ contains('1 3 5 7 9 11', github.run_attempt) && 'macos-15-intel' || 'macos-26-intel' }}   # as in ci.yml
+  macos:   # tested here on both chips, not on our own Mac: that one only builds and signs. No release without both
+    name: Tests on ${{ matrix.os }}
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-26] } }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
