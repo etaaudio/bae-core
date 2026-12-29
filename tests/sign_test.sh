@@ -8,7 +8,9 @@ set -eu
 [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] || { echo "sign_test.sh: only on a GitHub-hosted runner" >&2; exit 2; }
 top=$(cd "$(dirname "$0")/.." && pwd)
 k=$(mktemp -d) files=$(mktemp -d)
-trap 'security delete-keychain "$k/eta.keychain-db" 2>/dev/null; rm -rf "$k" "$files"' EXIT
+search=$(security list-keychains -d user | xargs)   # codesign finds an identity only in a keychain on this list
+# shellcheck disable=SC2086
+trap 'security list-keychains -d user -s $search; security delete-keychain "$k/eta.keychain-db" 2>/dev/null; rm -rf "$k" "$files"' EXIT
 cp "$1"/* "$files/"
 echo throwaway > "$k/password"
 /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=ETA Audio" \
@@ -17,6 +19,9 @@ echo throwaway > "$k/password"
 security create-keychain -p throwaway "$k/eta.keychain-db"
 security import "$k/id.p12" -k "$k/eta.keychain-db" -P throwaway -T /usr/bin/codesign
 security set-key-partition-list -S apple-tool:,apple: -s -k throwaway "$k/eta.keychain-db" >/dev/null
+# shellcheck disable=SC2086
+security list-keychains -d user -s "$k/eta.keychain-db" $search
+security find-identity -p codesigning "$k/eta.keychain-db"
 fp=$(/usr/bin/openssl x509 -in "$k/cert" -noout -fingerprint -sha256 | sed 's/.*=//')
 
 got=$(ETA_SIGNING=$k sh "$top/packaging/sums.sh" "$files")
