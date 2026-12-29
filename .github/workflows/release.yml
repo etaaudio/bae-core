@@ -8,7 +8,7 @@ on:
   push:
     tags: ['v*']
   pull_request:
-    paths: [.github/workflows/release.yml, packaging/mac-keychain.sh, packaging/mac-sign.sh, packaging/sums.sh]
+    paths: [.github/workflows/release.yml, packaging/mac-keychain.sh, packaging/mac-sign.sh, packaging/sums.sh, packaging/version.sh, packaging/publish.sh]
   workflow_dispatch:
 
 permissions:
@@ -55,15 +55,9 @@ jobs:
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v5
-      - name: The tag is VERSION's
+      - name: The tag's own version, which is VERSION or a beta of it
         id: version
-        run: |
-          v=$(cat VERSION)
-          [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" = "v$v" ] || [ "${GITHUB_REF_NAME%%-*}" = "v$v" ] || { echo "::error::tag $GITHUB_REF_NAME, VERSION $v"; exit 1; }
-          grep -qx "version = \"$v\"" Cargo.toml || { echo "::error::Cargo.toml's version isn't $v"; exit 1; }
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-          pre=false; case $GITHUB_REF_NAME in v0.*|*-*) pre=true ;; esac
-          echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
+        run: sh packaging/version.sh >> "$GITHUB_OUTPUT"
       - name: Build once without the key, so no crate's build script runs beside it
         run: sh packaging/mac-build.sh
       - name: ETA's key, from the secrets
@@ -89,19 +83,20 @@ jobs:
       - name: Remove the key
         if: always()
         run: sh packaging/mac-keychain.sh remove
-      - name: The release
-        if: github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          pre=; case $GITHUB_REF_NAME in v0.*|*-*) pre=--prerelease ;; esac
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag $pre --title "BAE add-on ${GITHUB_REF_NAME#v}" --notes-file notes.md
-          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
       - uses: actions/upload-artifact@v4
         if: github.ref_type == 'tag'   # a dry run hands out nothing signed
         with: { name: bae-addon-dist, path: dist/* }
+      - name: The release   # last: a rerun of this job signs again, and those files would be others
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          pre=; [ "$PRE" = false ] || pre=--prerelease
+          sh packaging/publish.sh "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" dist --verify-tag $pre --title "BAE add-on $VERSION" --notes-file notes.md
 
-  # The same files, published to the public etaaudio/eta-addons as bae-core-v<version>.
+  # The same files, published to the public etaaudio/eta-addons as bae-core-v<version>, the tag's own: bae-core-v0.1.0-beta.1 for v0.1.0-beta.1.
   publish:
     needs: release
     if: github.ref_type == 'tag'

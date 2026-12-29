@@ -28,6 +28,7 @@ jobs:
       - uses: actions/checkout@v5
         with: { ref: '${{ inputs.ref }}' }
       - run: shellcheck -s sh packaging/*.sh tests/*.sh
+      - run: sh tests/publish_test.sh
       - run: cargo build --release --locked && sh tests/run.sh target/release/libbae_ffi.so
 
   scope:

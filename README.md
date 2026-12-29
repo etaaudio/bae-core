@@ -47,7 +47,9 @@ with a `-` are prereleases. Releases are signed on GitHub's Mac with the certifi
 `ETA_SIGNING_P12` and `ETA_SIGNING_P12_PASSWORD`. Started by hand or by a pull request, the Release workflow is a dry run and publishes nothing.
 
 The same files are also published to [eta-addons](https://github.com/etaaudio/eta-addons), the public repository of
-add-on binaries, as the release `bae-core-v<version>`. `.github/workflows/publish-addon.yml` is reusable: another
+add-on binaries, as the release `bae-core-v<version>`. The version is the tag's own: `v0.1.0-beta.1` becomes
+`bae-core-v0.1.0-beta.1`. A release that exists is never replaced: a rerun with the same `SHA256SUMS` passes and changes
+nothing, and other files need a new version. `.github/workflows/publish-addon.yml` is reusable: another
 add-on calls it with its name, version and an artifact holding its files, SHA256SUMS and SHA256SUMS.sig.
 
 CI's Mac tests run on GitHub's Mac, with an ad hoc signature.
