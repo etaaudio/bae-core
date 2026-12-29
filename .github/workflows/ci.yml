@@ -1,12 +1,12 @@
-# Builds the add-on and runs every test, the safety tests (src/safety.rs) among them, on every PR and push to main.
-# Docs-only changes don't run it. SPDX-License-Identifier: MPL-2.0
+# Builds the add-on and runs every test, the safety tests (src/safety.rs) among them, on every PR and push to main or release/*.
+# A push of only docs doesn't run it. Pull requests always run it: a required check that never starts can't be merged past, least of all into release/*.
+# SPDX-License-Identifier: MPL-2.0
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/*']
     paths-ignore: ['**.md', 'docs/**']
   pull_request:
-    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
   workflow_call:   # update-parts.yml tests newer parts with it
     inputs:
