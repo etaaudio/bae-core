@@ -33,7 +33,7 @@ below 20 Hz, peaks, a thump when a setting changes, start and stop, bad input. A
 BLOOD=1 sh tests/fft_ab.sh
 ```
 
-The script links a C host to each library, checks an impulse, and compares a 16384-point result within 1e-9. On an Intel Mac, `BLOOD=skip` runs the Rust side only: Blood 0.0.26 has no Intel Mac compiler, and the cross-link fails.
+The script links a C host to each library, checks an impulse, and compares a 16384-point result within 1e-9. It interleaves six timed samples and prints whether a denormal multiply survives. On an Intel Mac, `BLOOD=skip` runs the Rust side only: Intel Macs ship the Rust copy, and Blood 0.0.26 has no Intel Mac compiler. Apple Silicon uses the Blood 0.0.26 macos-arm64 compiler.
 
 ## The C API
 
