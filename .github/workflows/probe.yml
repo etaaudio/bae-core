@@ -1,0 +1,19 @@
+name: Probe the memory checker on macOS 26 (not for merging)
+on: { push: { branches: [claude/etaaudio-macos-ci-pzz4ya] } }
+permissions: { contents: read }
+jobs:
+  asan:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with: { repository: etaaudio/eta-protocol, ref: 1f06f412737d87e0d76a5b7bf5c0ddad85b7d281 }
+      - run: |
+          sw_vers; sysctl -n machdep.cpu.brand_string; ls -d /Applications/Xcode_26*.app
+          echo 'int main(void) { return 0; }' > e.c
+          for x in 26.3 26.6; do for s in address undefined thread none; do
+            export DEVELOPER_DIR=/Applications/Xcode_$x.app; f=; [ $s = none ] || f="-fsanitize=$s"
+            cc $f e.c -o e && r=0 && { ./e > /dev/null 2>&1 || r=$?; }; cc -std=c11 -I common $f -g common/eta_proto.c tests/test_proto.c -o p && q=0 && { ./p > p.log 2>&1 || q=$?; }
+            echo "RESULT Xcode $x, $s: empty program $r, test_proto $q $(tail -1 p.log | cut -c1-150)"
+          done; done
+          sleep 5; ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -3; f=$(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | tail -1); [ -z "$f" ] || grep -oE '"(symbol|name)" ?: ?"[^"]*"' "$f" | head -14
