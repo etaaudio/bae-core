@@ -32,7 +32,9 @@ jobs:
 
   macos:
     # Our own Mac (self-hosted): never a pull request from someone else's copy, whose code would run on it.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Only once bae-core has one: the repository variable ETA_MAC is true when an eta-mac runner is registered for it.
+    # Until then the job is skipped, not queued, and macos-hosted below carries the Mac tests.
+    if: vars.ETA_MAC == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: macOS (our own Mac)
     permissions: { contents: read, statuses: write }
     runs-on: [self-hosted, macOS, ARM64, eta-mac]
@@ -53,7 +55,8 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha }}
         run: gh api "repos/$GITHUB_REPOSITORY/statuses/${SHA:-$(git rev-parse HEAD)}" -f context=Mac -f state="$STATE" -f description="bae-core's tests on our own Mac (CI)" --silent
 
-  # GitHub's Mac, until bae-core has our own: the same build and tests, ad hoc signed, and the signing scripts with a throwaway key.
+  # GitHub's Mac, also once bae-core has our own: the same build and tests, ad hoc signed, and the signing scripts with a
+  # throwaway key that, like ETA's, only codesign may use.
   macos-hosted:
     name: macOS (GitHub-hosted)
     runs-on: macos-latest

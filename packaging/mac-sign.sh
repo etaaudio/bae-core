@@ -4,7 +4,7 @@
 # again after each update. ETA's key is self-signed: macOS still says it doesn't know the developer.
 # The key stays on the Mac that builds the releases, in a keychain of its own. SPDX-License-Identifier: MIT
 set -eu
-k="$HOME/Library/Application Support/eta-signing"
+k=${ETA_SIGNING:-"$HOME/Library/Application Support/eta-signing"}   # ETA_SIGNING: tests/sign_test.sh's throwaway key
 if [ -e "$k/eta.keychain-db" ]; then
     security unlock-keychain -p "$(cat "$k/password")" "$k/eta.keychain-db"
     exec codesign -s "ETA Audio" --keychain "$k/eta.keychain-db" -f "$@"

@@ -38,9 +38,14 @@ every `bae_settings` it hands over, also after reading a preset link. With that,
 ## Releases
 
 A `v*` tag builds and tests both libraries and attaches them to the release, with the headers, `SHA256SUMS` and
-`SHA256SUMS.p7s`. `SHA256SUMS.p7s` is ETA's signature of `SHA256SUMS` (CMS, detached), made with the key that signs
-the dylib. A player checks it before loading: the signature, the signer's certificate fingerprint, then the file's
-SHA-256. `packaging/verify.sh` does the same with openssl. 0.x releases and tags with a `-` are prereleases.
+`SHA256SUMS.sig`. `SHA256SUMS.sig` is ETA's signature of `SHA256SUMS`: codesign's detached signature, made on the Mac
+that has ETA's key, with the key that signs the dylib. A player checks it before loading: the signature, the signer's
+certificate fingerprint, then each file's SHA-256. `packaging/verify.sh` does the same with openssl and describes the
+format; on a Mac, `codesign -v --detached SHA256SUMS.sig SHA256SUMS` checks the signature too. 0.x releases and tags
+with a `-` are prereleases. Releases are made on our own Mac (self-hosted, `eta-mac`), where the key is.
+
+CI's job on our own Mac runs only when the repository variable `ETA_MAC` is `true`: set it once an `eta-mac` runner
+is registered for bae-core. Until then GitHub's Mac runs the same build and tests.
 
 ## License
 
