@@ -27,7 +27,12 @@ make="sh $top/packaging/mac-keychain.sh make"
 stops "secret ETA_SIGNING_P12_PASSWORD missing" $make
 stops "ETA_SIGNING_P12_PASSWORD isn't its password" env ETA_SIGNING_P12_PASSWORD=wrong $make
 stops "holds no key for ETA's certificate" env ETA_SIGNING_P12_PASSWORD=throwaway $make   # the same name, another certificate
-ETA_CERT=$(/usr/bin/openssl x509 -in "$k/cert" -noout -fingerprint -sha1 | sed 's/.*=//' | tr -d :) ETA_SIGNING_P12_PASSWORD=throwaway $make
+security create-keychain -p x "$k/eta.keychain-db"; echo x > "$k/password"   # a keychain without ETA's certificate, as one with the old one
+sh "$top/packaging/sums.sh" "$files" 2>/dev/null
+[ ! -e "$files/SHA256SUMS.sig" ] || { echo "FAIL: signed without ETA's certificate"; exit 1; }
+rm -f "$files/SHA256SUMS"; sh "$top/packaging/mac-keychain.sh" remove; echo "ok: a keychain without ETA's certificate signs nothing"
+ETA_CERT=$(/usr/bin/openssl x509 -in "$k/cert" -noout -fingerprint -sha1 | sed 's/.*=//' | tr -d :); export ETA_CERT
+ETA_SIGNING_P12_PASSWORD=throwaway $make
 }
 fp=$(/usr/bin/openssl x509 -in "$k/cert" -noout -fingerprint -sha256 | sed 's/.*=//')
 
