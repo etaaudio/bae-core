@@ -1,0 +1,64 @@
+# A v* tag: the macOS dylib signed with ETA's key and the Windows DLL, both tested, attached to the tag's release with the
+# headers, SHA256SUMS and SHA256SUMS.p7s (ETA's signature of it, which ETA Player checks on Windows). A prerelease when the
+# tag has a "-" (v0.6.0-beta.1) or is 0.x: until 1.0 the add-on API may still change, so no 0.x is the latest release.
+# SPDX-License-Identifier: MPL-2.0
+name: Release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency: release-${{ github.ref }}
+
+jobs:
+  windows:
+    name: Windows (x64)
+    runs-on: windows-latest
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo build --release --locked && mkdir -p dist && cp target/release/bae_ffi.dll dist/
+      - run: CC=clang LDLIBS='' sh tests/run.sh "$(cygpath -w "$PWD/dist/bae_ffi.dll")"
+      - uses: actions/upload-artifact@v4
+        with: { name: bae-addon-windows, path: dist/bae_ffi.dll }
+
+  # Our own Mac: ETA's key is there, and only there.
+  release:
+    name: Sign and release (our own Mac)
+    needs: windows
+    runs-on: [self-hosted, macOS, ARM64, eta-mac]
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v5
+      - name: The tag is VERSION's
+        run: |
+          v=$(cat VERSION)
+          [ "$GITHUB_REF_NAME" = "v$v" ] || [ "${GITHUB_REF_NAME%%-*}" = "v$v" ] || { echo "::error::tag $GITHUB_REF_NAME, VERSION $v"; exit 1; }
+          grep -qx "version = \"$v\"" Cargo.toml || { echo "::error::Cargo.toml's version isn't $v"; exit 1; }
+      - name: Signed universal dylib and every test
+        run: |
+          mkdir -p "$HOME/Library/Caches/eta-mac-updates"
+          lockf -k "$HOME/Library/Caches/eta-mac-updates/lock" nice -n 15 sh -c 'sh packaging/mac-build.sh && sh tests/run.sh dist/libbae_ffi.dylib'
+          codesign -dv dist/libbae_ffi.dylib 2>&1 | grep -x 'Authority=ETA Audio' || { echo "::error::not signed with ETA's key"; exit 1; }
+      - uses: actions/download-artifact@v5
+        with: { name: bae-addon-windows, path: dist }
+      - name: SHA256SUMS, signed
+        timeout-minutes: 5   # a keychain that asks would wait for ever
+        run: |
+          cp include/bae_ffi.h include/bae_addon.h dist/
+          sh packaging/sums.sh dist
+          test -s dist/SHA256SUMS.p7s || { echo "::error::SHA256SUMS is not signed"; exit 1; }
+          openssl cms -verify -binary -inform DER -in dist/SHA256SUMS.p7s -content dist/SHA256SUMS -noverify -signer signer.cer -out /dev/null
+          fp=$(openssl x509 -in signer.cer -noout -fingerprint -sha256 | sed 's/.*=//')
+          sh packaging/verify.sh dist "$fp"
+          echo "Signed by the certificate with SHA-256 fingerprint $fp." > notes.md
+      - name: The release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=; case $GITHUB_REF_NAME in v0.*|*-*) pre=--prerelease ;; esac
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag $pre --title "BAE add-on ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
