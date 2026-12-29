@@ -13,7 +13,8 @@ files=$(ls)
 # shellcheck disable=SC2086
 shasum -a 256 $files > SHA256SUMS
 k=${ETA_SIGNING:-"$HOME/Library/Application Support/eta-signing"}   # ETA_SIGNING: tests/sign_test.sh's throwaway key
-if [ -e "$k/eta.keychain-db" ]; then
+cert=${ETA_CERT:-48a4735c8131177a6f307f8d9c975eee827bbfd6}   # as mac-sign.sh: only the new certificate
+if [ -e "$k/eta.keychain-db" ] && security find-identity -p codesigning "$k/eta.keychain-db" | grep -qi "$cert"; then
     ETA_SIGNING=$k sh "$top/packaging/mac-sign.sh" --detached SHA256SUMS.sig --digest-algorithm=sha256 --timestamp=none SHA256SUMS
     codesign -v --detached SHA256SUMS.sig SHA256SUMS
     tmp=$(mktemp -d)
