@@ -1,0 +1,86 @@
+# Builds the add-on and runs every test, the safety tests (src/safety.rs) among them, on every PR and push to main.
+# Docs-only changes don't run it. SPDX-License-Identifier: MPL-2.0
+name: CI
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+  workflow_call:   # update-parts.yml tests newer parts with it
+    inputs:
+      ref: { type: string }
+
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the older run: Mac runners are scarce.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: '${{ inputs.ref }}' }
+      - run: shellcheck -s sh packaging/*.sh tests/*.sh
+      - run: cargo build --release --locked && sh tests/run.sh target/release/libbae_ffi.so
+
+  macos:
+    # Our own Mac (self-hosted): never a pull request from someone else's copy, whose code would run on it.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: macOS (our own Mac)
+    permissions: { contents: read, statuses: write }
+    runs-on: [self-hosted, macOS, ARM64, eta-mac]
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: '${{ inputs.ref }}' }
+      - name: Signed universal dylib and every test
+        run: |
+          mkdir -p "$HOME/Library/Caches/eta-mac-updates"   # one Mac test at a time, with packaging/mac-updates.sh's lock: a busy Mac fails the timing tests
+          lockf -k "$HOME/Library/Caches/eta-mac-updates/lock" nice -n 15 sh -c 'sh packaging/mac-build.sh && sh tests/run.sh dist/libbae_ffi.dylib'
+      - uses: actions/upload-artifact@v4
+        with: { name: bae-addon-macos, path: dist/libbae_ffi.dylib }
+      - name: Record it on the commit
+        if: success() || failure()
+        env:   # a pull request's own commit (HEAD is GitHub's merge of it), as packaging/mac-updates.sh looks there
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ job.status == 'success' && 'success' || 'failure' }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: gh api "repos/$GITHUB_REPOSITORY/statuses/${SHA:-$(git rev-parse HEAD)}" -f context=Mac -f state="$STATE" -f description="bae-core's tests on our own Mac (CI)" --silent
+
+  # GitHub's Mac, until bae-core has our own: the same build and tests, ad hoc signed, and the signing scripts with a throwaway key.
+  macos-hosted:
+    name: macOS (GitHub-hosted)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: '${{ inputs.ref }}' }
+      - run: sh packaging/mac-build.sh && sh tests/run.sh dist/libbae_ffi.dylib
+      - name: The x86_64 half loads too (Rosetta)
+        run: |
+          arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+          cc -arch x86_64 -std=gnu11 -Iinclude tests/c_api.c -o target/c_api_x86 && arch -x86_64 target/c_api_x86 dist/libbae_ffi.dylib
+      - run: sh tests/sign_test.sh dist
+        timeout-minutes: 5   # a keychain that asks would wait for ever
+
+  windows:
+    name: Windows (x64)
+    runs-on: windows-latest
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: '${{ inputs.ref }}' }
+      - run: cargo build --release --locked && mkdir -p dist && cp target/release/bae_ffi.dll dist/
+      - run: CC=clang LDLIBS='' sh tests/run.sh "$(cygpath -w "$PWD/dist/bae_ffi.dll")"   # LoadLibrary wants backslashes
+      - name: Needs nothing but Windows (no Visual C++ runtime)
+        run: |
+          deps=$(llvm-objdump -p dist/bae_ffi.dll | grep 'DLL Name') && echo "$deps"
+          ! echo "$deps" | grep -i -E 'vcruntime|msvcp|api-ms-win-crt'
+      - uses: actions/upload-artifact@v4
+        with: { name: bae-addon-windows, path: dist/bae_ffi.dll }

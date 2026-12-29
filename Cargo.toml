@@ -1,12 +1,12 @@
 [package]
 name = "bae-ffi"
-version = "0.1.0"
+version = "0.6.0"
 edition = "2021"
 license = "MPL-2.0"
-description = "eta-bae: BAE's DSP and preset links behind a C interface"
+description = "BAE's tone controls as a library behind a C interface: the BAE add-on for ETA Player"
 
 [lib]
-crate-type = ["staticlib", "rlib"]
+crate-type = ["cdylib", "staticlib", "rlib"]
 
 [profile.release]
 lto = "thin"

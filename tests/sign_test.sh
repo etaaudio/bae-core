@@ -1,0 +1,33 @@
+#!/bin/sh
+# packaging/sums.sh signs and packaging/verify.sh checks, with a throwaway key on a GitHub-hosted Mac.
+# It makes a keychain, so it never runs anywhere else (not on our own Mac, which has ETA's key).
+#   sh tests/sign_test.sh dist
+# SPDX-License-Identifier: MPL-2.0
+set -eu
+[ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] || { echo "sign_test.sh: only on a GitHub-hosted runner" >&2; exit 2; }
+top=$(cd "$(dirname "$0")/.." && pwd)
+k=$(mktemp -d) files=$(mktemp -d)
+trap 'security delete-keychain "$k/eta.keychain-db" 2>/dev/null; rm -rf "$k" "$files"' EXIT
+cp "$1"/* "$files/"
+echo throwaway > "$k/password"
+/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=ETA Audio" \
+    -addext keyUsage=critical,digitalSignature -addext extendedKeyUsage=codeSigning -keyout "$k/key" -out "$k/cert" 2>/dev/null
+/usr/bin/openssl pkcs12 -export -inkey "$k/key" -in "$k/cert" -passout pass:throwaway -out "$k/id.p12"
+security create-keychain -p throwaway "$k/eta.keychain-db"
+security import "$k/id.p12" -k "$k/eta.keychain-db" -P throwaway -A
+security set-key-partition-list -S apple-tool:,apple: -s -k throwaway "$k/eta.keychain-db" >/dev/null
+fp=$(/usr/bin/openssl x509 -in "$k/cert" -noout -fingerprint -sha256 | sed 's/.*=//')
+
+ETA_SIGNING=$k sh "$top/packaging/sums.sh" "$files"
+sh "$top/packaging/verify.sh" "$files" "$fp"
+echo "ok: signed and verified"
+if sh "$top/packaging/verify.sh" "$files" 00:11 2>/dev/null; then echo "FAIL: another signer passed"; exit 1; fi
+echo "ok: another signer fails"
+cp "$files/SHA256SUMS" "$k/sums"
+echo x >> "$files/SHA256SUMS"
+if sh "$top/packaging/verify.sh" "$files" "$fp" >/dev/null 2>&1; then echo "FAIL: a changed SHA256SUMS passed"; exit 1; fi
+echo "ok: a changed SHA256SUMS fails"
+cp "$k/sums" "$files/SHA256SUMS"
+printf x >> "$files/libbae_ffi.dylib"
+if sh "$top/packaging/verify.sh" "$files" "$fp" >/dev/null 2>&1; then echo "FAIL: a changed library passed"; exit 1; fi
+echo "ok: a changed library fails"

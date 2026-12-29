@@ -181,6 +181,10 @@ fn to_dsp(s: &bae_settings, fs: f32) -> Option<Settings> {
     })
 }
 
+/// The add-on API's version (include/bae_addon.h): ETA Player loads no add-on whose number it doesn't know.
+#[no_mangle]
+pub extern "C" fn bae_addon_api() -> u32 { 1 }
+
 /// A Dsp for `fs` with settings `s`, or null if anything in `s` is invalid. Allocates: never call
 /// on the real-time thread.
 #[no_mangle]
@@ -860,6 +864,21 @@ mod ffi_tests {
         let soft = of(Shape::Sat(Sat::Soft), 6.0); // both sides alike: odd ones only
         assert!(soft[0] < 0.01 && soft[1] > 5.0, "{soft:?}");
         assert!(of(Shape::Off, 0.0).iter().all(|&h| h < 0.001));
+    }
+
+    // ETA Player keeps its own crossfeed and sets feed to BAE_FEED_OFF: then nothing of the left reaches the right.
+    #[test]
+    fn crossfeed_off_keeps_the_channels_apart() {
+        let right = |feed| unsafe {
+            let s = bae_settings { feed, ..parsed("#v=1&n=X&tube=300b&td=6&bm=1&xf=strong&sat=true&sb=soft%3A6%3A100%2Csoft%3A6%3A100%2Csoft%3A6%3A100").0 };
+            let d = bae_dsp_new(48_000.0, &s);
+            let (mut l, mut r): (Vec<f32>, Vec<f32>) = (0..9600).map(|i| (0.5 * (i as f32 * 0.05).sin(), 0.0)).unzip();
+            bae_dsp_process(d, l.as_mut_ptr(), r.as_mut_ptr(), 9600);
+            bae_dsp_free(d);
+            r.iter().fold(0f32, |m, x| m.max(x.abs()))
+        };
+        assert_eq!(right(0), 0.0); // BAE_FEED_OFF
+        assert!(right(3) > 0.01, "strong crossfeed should reach the right");
     }
 
     #[test]
