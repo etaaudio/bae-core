@@ -1,11 +1,15 @@
 # A v* tag: the macOS dylib signed with ETA's key and the Windows DLL, attached once the tag's tests passed to its release with the
 # headers, SHA256SUMS and SHA256SUMS.sig (ETA's signature of it, which ETA Player checks on Windows). A prerelease when the
 # tag has a "-" (v0.1.0-beta.1) or is 0.x: until 1.0 the add-on API may still change, so no 0.x is the latest release.
+# By hand on a branch, and on a pull request that changes the signing, it is a dry run: the same files, signed and checked, and nothing published.
 # SPDX-License-Identifier: MPL-2.0
 name: Release
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths: [.github/workflows/release.yml, packaging/mac-keychain.sh, packaging/mac-sign.sh, packaging/sums.sh]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,20 +33,22 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: bae-addon-windows, path: dist/bae_ffi.dll }
 
-  macos:   # tested here on both chips, not on our own Mac: that one only builds and signs. No release without both
-    name: Tests on ${{ matrix.os }}
-    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-26] } }
-    runs-on: ${{ matrix.os }}
+  macos:   # tested here. The arm64 half is compiled, not run
+    name: Tests on an Intel Mac
+    runs-on: ${{ contains('1 3 5 7 9 11', github.run_attempt) && 'macos-15-intel' || 'macos-26-intel' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - run: sh packaging/mac-build.sh && sh tests/run.sh dist/libbae_ffi.dylib
 
-  # Our own Mac: ETA's key is there, and only there. No tests run on it.
+  # Signed with ETA's key from the secrets.
   release:
-    name: Sign and release (our own Mac)
+    name: Sign and release
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository   # a copy's pull request gets no secrets
     needs: [windows, macos]
-    runs-on: [self-hosted, macOS, ARM64, eta-mac]
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env: { DEVELOPER_DIR: /Applications/Xcode_26.3.app }   # as in ci.yml
     permissions: { contents: write }
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -53,15 +59,23 @@ jobs:
         id: version
         run: |
           v=$(cat VERSION)
-          [ "$GITHUB_REF_NAME" = "v$v" ] || [ "${GITHUB_REF_NAME%%-*}" = "v$v" ] || { echo "::error::tag $GITHUB_REF_NAME, VERSION $v"; exit 1; }
+          [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" = "v$v" ] || [ "${GITHUB_REF_NAME%%-*}" = "v$v" ] || { echo "::error::tag $GITHUB_REF_NAME, VERSION $v"; exit 1; }
           grep -qx "version = \"$v\"" Cargo.toml || { echo "::error::Cargo.toml's version isn't $v"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
           pre=false; case $GITHUB_REF_NAME in v0.*|*-*) pre=true ;; esac
           echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
+      - name: Build once without the key, so no crate's build script runs beside it
+        run: sh packaging/mac-build.sh
+      - name: ETA's key, from the secrets
+        env:
+          ETA_SIGNING_P12: ${{ secrets.ETA_SIGNING_P12 }}
+          ETA_SIGNING_P12_PASSWORD: ${{ secrets.ETA_SIGNING_P12_PASSWORD }}
+        run: sh packaging/mac-keychain.sh make
       - name: Signed universal dylib
+        timeout-minutes: 5
         run: |
-          nice -n 15 sh packaging/mac-build.sh
-          codesign -dvv dist/libbae_ffi.dylib 2>&1 | grep -x 'Authority=ETA Audio' || { echo "::error::not signed with ETA's key"; exit 1; }
+          sh packaging/mac-sign.sh dist/libbae_ffi.dylib
+          codesign --verify --strict -R='certificate leaf = H"48a4735c8131177a6f307f8d9c975eee827bbfd6"' dist/libbae_ffi.dylib || { echo "::error::not signed with ETA's key"; exit 1; }
       - uses: actions/download-artifact@v5
         with: { name: bae-addon-windows, path: dist }
       - name: SHA256SUMS, signed
@@ -72,7 +86,11 @@ jobs:
           [ -n "$fp" ] || { echo "::error::SHA256SUMS is not signed"; exit 1; }
           sh packaging/verify.sh dist "$fp"
           echo "Signed by the certificate with SHA-256 fingerprint $fp." > notes.md
+      - name: Remove the key
+        if: always()
+        run: sh packaging/mac-keychain.sh remove
       - name: The release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -80,11 +98,13 @@ jobs:
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag $pre --title "BAE add-on ${GITHUB_REF_NAME#v}" --notes-file notes.md
           gh release upload "$GITHUB_REF_NAME" dist/* --clobber
       - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag'   # a dry run hands out nothing signed
         with: { name: bae-addon-dist, path: dist/* }
 
   # The same files, published to the public etaaudio/eta-addons as bae-core-v<version>.
   publish:
     needs: release
+    if: github.ref_type == 'tag'
     uses: ./.github/workflows/publish-addon.yml
     with:
       addon: bae-core

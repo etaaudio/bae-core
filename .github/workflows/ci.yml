@@ -33,7 +33,7 @@ jobs:
   scope:
     uses: etaaudio/eta-protocol/.github/workflows/mac-scope.yml@1f06f412737d87e0d76a5b7bf5c0ddad85b7d281
     with: { ignore: '*.md .github/workflows/[!c]*' }
-  # Ad hoc signed, and the signing scripts with a throwaway key that, like ETA's, only codesign may use. release.yml signs with ETA's own, on our Mac.
+  # Ad hoc signed, and the signing scripts with a throwaway key that, like ETA's, only codesign may use. release.yml signs with ETA's own.
   macos-hosted:
     needs: scope
     # GitHub's Intel Macs: its arm64 ones are often all taken, and jobs that wait for one also hold up our others: they
