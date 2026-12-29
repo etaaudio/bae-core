@@ -4,36 +4,11 @@
 // harmonics (or within 100 Hz of one) is counted, the loudest one, in dBFS.
 // As a table:  cargo test --release alias_table -- --ignored --nocapture
 use crate::dsp::{Dsp, Settings};
+use crate::fft::fft;
 use crate::safety::styles;
 use std::f64::consts::PI;
 
 pub const ALIAS_MAX_DB: f64 = -70.0; // dBFS, every style at full drive, at the oversampling Auto picks
-
-fn fft(re: &mut [f64], im: &mut [f64]) {
-    let n = re.len();
-    let mut j = 0;
-    for i in 1..n {
-        let mut b = n >> 1;
-        while j & b != 0 { j ^= b; b >>= 1 }
-        j |= b;
-        if i < j { re.swap(i, j); im.swap(i, j) }
-    }
-    let mut len = 2;
-    while len <= n {
-        let w = -2.0 * PI / len as f64;
-        for k in 0..len / 2 {
-            let (s, c) = (w * k as f64).sin_cos();
-            for a in (k..n).step_by(len) {
-                let b = a + len / 2;
-                let (r, i) = (re[b] * c - im[b] * s, re[b] * s + im[b] * c);
-                (re[b], im[b]) = (re[a] - r, im[a] - i);
-                re[a] += r;
-                im[a] += i;
-            }
-        }
-        len <<= 1;
-    }
-}
 
 // The loudest thing between 20 Hz and 20 kHz that isn't a harmonic of the tone (near `hz`), dBFS and Hz.
 pub fn worst(fs: f32, s: &Settings, hz: f64, amp: f64) -> (f64, f64) {

@@ -1,0 +1,15 @@
+[package]
+name = "bae-fft"
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+description = "The alias-test FFT behind include/bae_fft.h"
+
+[lib]
+name = "bae_fft"
+crate-type = ["cdylib", "staticlib"]
+path = "src/lib.rs"
+
+[profile.release]
+lto = "thin"
+overflow-checks = true

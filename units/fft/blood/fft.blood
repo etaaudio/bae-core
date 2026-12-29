@@ -1,0 +1,60 @@
+namespace bae_fft
+
+priv const PI: f64 = 3.141592653589793
+
+priv fn fft(mut re: [f64], mut im: [f64]) {
+    let n = re.len()
+    let j: u64 = 0
+    for i in 1..n {
+        let b = n >> 1
+        while j & b != 0 {
+            j = j ^ b
+            b = b >> 1
+        }
+        j = j | b
+        if i < j {
+            let tr = re[i]
+            re[i] = re[j]
+            re[j] = tr
+            let ti = im[i]
+            im[i] = im[j]
+            im[j] = ti
+        }
+    }
+    let len: u64 = 2
+    while len <= n {
+        let w = -2.0 * PI / len.to_f64()
+        for k in 0..(len / 2) {
+            let (s, c) = std.f64.sin_cos(w * k.to_f64())
+            let a = k
+            while a < n {
+                let b = a + len / 2
+                let r = re[b] * c - im[b] * s
+                let ii = re[b] * s + im[b] * c
+                re[b] = re[a] - r
+                im[b] = im[a] - ii
+                re[a] = re[a] + r
+                im[a] = im[a] + ii
+                a = a + len
+            }
+        }
+        len = len << 1
+    }
+}
+
+@export("bae_fft_f64")
+pub fn bae_fft_f64(mut re: [f64], mut im: [f64]) {
+    let n = re.len()
+    if n != im.len() || n < 2 || n & (n - 1) != 0 { return }
+    fft(mut re, mut im)
+}
+
+test "impulse stays flat" {
+    let re: [f64; 8] = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let im: [f64; 8] = [0.0; 8]
+    bae_fft_f64(mut re, mut im)
+    for i in 0..8 {
+        assert (re[i] - 1.0).abs() < 1e-12
+        assert im[i].abs() < 1e-12
+    }
+}

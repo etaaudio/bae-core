@@ -25,6 +25,16 @@ The safety tests (`src/safety.rs`) check what could make an amp protect itself o
 below 20 Hz, peaks, a thump when a setting changes, start and stop, bad input. As a table:
 `cargo test --release safety_table -- --ignored --nocapture`.
 
+## FFT pilot
+
+`src/fft.rs` is the alias test's FFT. `include/bae_fft.h` is the C header. `units/fft` builds the Rust library, and `units/fft/blood` builds the Blood library. Both export `bae_fft_f64`.
+
+```sh
+BLOOD=1 sh tests/fft_ab.sh
+```
+
+The script links a C host to each library, checks an impulse, and compares a 16384-point result within 1e-9. It interleaves six timed samples and prints whether a denormal multiply survives. On an Intel Mac, `BLOOD=skip` runs the Rust side only: Intel Macs ship the Rust copy, and Blood 0.0.26 has no Intel Mac compiler. Apple Silicon uses the Blood 0.0.26 macos-arm64 compiler.
+
 ## The C API
 
 [`include/bae_ffi.h`](include/bae_ffi.h): settings (`bae_settings`), a `Dsp` per sample rate, processing in place

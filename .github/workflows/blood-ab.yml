@@ -1,0 +1,86 @@
+# FFT pilot: Rust and Blood libraries behind include/bae_fft.h.
+# Linux, Windows, and Apple Silicon build both. Intel Mac builds Rust only: Intel ships the Rust copy,
+# and Blood 0.0.26 has no Intel Mac compiler.
+# SPDX-License-Identifier: MPL-2.0
+name: FFT A/B
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux FFT A/B
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Blood 0.0.26
+        run: |
+          set -eu
+          curl -fsSL -o /tmp/blood.tgz https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-linux-x86_64.tar.gz
+          echo "48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6  /tmp/blood.tgz" | sha256sum -c
+          mkdir -p "$HOME/.blood"
+          tar -xzf /tmp/blood.tgz -C "$HOME/.blood"
+          mkdir -p "$HOME/.blood/bin"
+          mv "$HOME/.blood/blood" "$HOME/.blood/blood-dev" "$HOME/.blood/bin/"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          echo "BLOOD_STD_STORE=$HOME/.blood/std-store" >> "$GITHUB_ENV"
+      - run: blood --version
+      - run: BLOOD=1 sh tests/fft_ab.sh
+
+  windows:
+    name: Windows FFT A/B
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Blood 0.0.26
+        shell: bash
+        run: |
+          set -eu
+          export PATH="/c/Program Files/LLVM/bin:$PATH"
+          echo "/c/Program Files/LLVM/bin" >> "$GITHUB_PATH"
+          clang --version
+          command -v lld-link
+          major=$(clang -dumpversion | cut -d. -f1)
+          test "$major" -ge 16
+          curl -fsSL -o blood.zip https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-windows-x86_64.zip
+          echo "99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb  blood.zip" | sha256sum -c
+          mkdir -p "$HOME/.blood"
+          zip=$(cygpath -w "$PWD/blood.zip")
+          dest=$(cygpath -w "$HOME/.blood")
+          powershell -NoProfile -Command "Expand-Archive -Force '$zip' '$dest'"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          echo "BLOOD_STD_STORE=$(cygpath -w "$HOME/.blood/share/blood/std-store")" >> "$GITHUB_ENV"
+      - run: blood --version
+      - run: CC=clang BLOOD=1 sh tests/fft_ab.sh
+
+  macos-arm:
+    name: macOS Apple Silicon FFT A/B
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Blood 0.0.26
+        run: |
+          set -eu
+          curl -fsSL -o /tmp/blood.tgz https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-macos-arm64.tar.gz
+          echo "d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028  /tmp/blood.tgz" | shasum -a 256 -c
+          mkdir -p "$HOME/.blood"
+          tar -xzf /tmp/blood.tgz -C "$HOME/.blood"
+          mkdir -p "$HOME/.blood/bin"
+          mv "$HOME/.blood/blood" "$HOME/.blood/blood-dev" "$HOME/.blood/bin/"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          echo "BLOOD_STD_STORE=$HOME/.blood/std-store" >> "$GITHUB_ENV"
+      - run: blood --version
+      - run: BLOOD=1 sh tests/fft_ab.sh
+
+  macos-intel:
+    name: macOS Intel FFT Rust, Blood skipped
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+      - run: BLOOD=skip BLOOD_SKIP="Intel Macs ship the Rust copy. Blood 0.0.26 has no Intel Mac compiler." sh tests/fft_ab.sh
