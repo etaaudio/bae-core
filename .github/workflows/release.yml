@@ -35,13 +35,20 @@ jobs:
     needs: windows
     runs-on: [self-hosted, macOS, ARM64, eta-mac]
     permissions: { contents: write }
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v5
       - name: The tag is VERSION's
+        id: version
         run: |
           v=$(cat VERSION)
           [ "$GITHUB_REF_NAME" = "v$v" ] || [ "${GITHUB_REF_NAME%%-*}" = "v$v" ] || { echo "::error::tag $GITHUB_REF_NAME, VERSION $v"; exit 1; }
           grep -qx "version = \"$v\"" Cargo.toml || { echo "::error::Cargo.toml's version isn't $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          pre=false; case $GITHUB_REF_NAME in v0.*|*-*) pre=true ;; esac
+          echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
       - name: Signed universal dylib and every test
         run: |
           mkdir -p "$HOME/Library/Caches/eta-mac-updates"
@@ -64,3 +71,17 @@ jobs:
           pre=; case $GITHUB_REF_NAME in v0.*|*-*) pre=--prerelease ;; esac
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag $pre --title "BAE add-on ${GITHUB_REF_NAME#v}" --notes-file notes.md
           gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+      - uses: actions/upload-artifact@v4
+        with: { name: bae-addon-dist, path: dist/* }
+
+  # The same files, published to the public etaaudio/eta-addons as bae-core-v<version>.
+  publish:
+    needs: release
+    uses: ./.github/workflows/publish-addon.yml
+    with:
+      addon: bae-core
+      version: ${{ needs.release.outputs.version }}
+      artifact: bae-addon-dist
+      prerelease: ${{ needs.release.outputs.prerelease == 'true' }}
+    secrets:
+      PARTS_APP_KEY: ${{ secrets.PARTS_APP_KEY }}

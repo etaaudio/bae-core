@@ -1,0 +1,62 @@
+# Publishes signed add-on files to etaaudio/eta-addons, the public repository of add-on binaries (it holds no source).
+# Reusable: bae-core calls it from release.yml; eta-filter and the Tidy engine in eta-meta can call it the same way:
+#
+#   publish:
+#     needs: build
+#     uses: etaaudio/bae-core/.github/workflows/publish-addon.yml@main
+#     with:
+#       addon: bae-core            # the tag becomes <addon>-v<version>, e.g. bae-core-v0.1.0
+#       version: 0.1.0
+#       artifact: bae-addon-dist   # an artifact of this run holding the binaries, SHA256SUMS and SHA256SUMS.sig
+#     secrets:
+#       PARTS_APP_KEY: ${{ secrets.PARTS_APP_KEY }}
+#
+# The upload uses the etaaudio-parts GitHub App (its ID is the variable PARTS_APP_ID), never a personal token.
+# The app must be installed on eta-addons with Contents: write, and PARTS_APP_KEY must be available to the caller.
+# SPDX-License-Identifier: MPL-2.0
+name: Publish an add-on to eta-addons
+
+on:
+  workflow_call:
+    inputs:
+      addon: { type: string, required: true }
+      version: { type: string, required: true }
+      artifact: { type: string, required: true }
+      prerelease: { type: boolean, default: false }
+    secrets:
+      PARTS_APP_KEY: { required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish to eta-addons
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with: { name: '${{ inputs.artifact }}', path: dist }
+      - name: The files are there and signed
+        run: |
+          ls -la dist
+          test -s dist/SHA256SUMS || { echo "::error::no SHA256SUMS"; exit 1; }
+          test -s dist/SHA256SUMS.sig || { echo "::error::no SHA256SUMS.sig"; exit 1; }
+          (cd dist && sha256sum -c SHA256SUMS)
+      - id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.PARTS_APP_ID }}
+          private-key: ${{ secrets.PARTS_APP_KEY }}
+          owner: etaaudio
+          repositories: eta-addons
+      - name: The release in eta-addons
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ inputs.addon }}-v${{ inputs.version }}
+          PRE: ${{ inputs.prerelease }}
+        run: |
+          pre=; [ "$PRE" = true ] && pre=--prerelease
+          gh release view "$TAG" -R etaaudio/eta-addons >/dev/null 2>&1 ||
+            gh release create "$TAG" -R etaaudio/eta-addons $pre --target main --title "$TAG" \
+              --notes "Signed ${{ inputs.addon }} ${{ inputs.version }} from ${GITHUB_REPOSITORY}. Check it with SHA256SUMS and SHA256SUMS.sig; see the README."
+          gh release upload "$TAG" -R etaaudio/eta-addons dist/* --clobber

@@ -44,6 +44,10 @@ certificate fingerprint, then each file's SHA-256. `packaging/verify.sh` does th
 format; on a Mac, `codesign -v --detached SHA256SUMS.sig SHA256SUMS` checks the signature too. 0.x releases and tags
 with a `-` are prereleases. Releases are made on our own Mac (self-hosted, `eta-mac`), where the key is.
 
+The same files are also published to [eta-addons](https://github.com/etaaudio/eta-addons), the public repository of
+add-on binaries, as the release `bae-core-v<version>`. `.github/workflows/publish-addon.yml` is reusable: another
+add-on calls it with its name, version and an artifact holding its files, SHA256SUMS and SHA256SUMS.sig.
+
 CI's job on our own Mac runs only when the repository variable `ETA_MAC` is `true`: set it once an `eta-mac` runner
 is registered for bae-core. Until then GitHub's Mac runs the same build and tests.
 
