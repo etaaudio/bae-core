@@ -85,7 +85,7 @@ jobs:
         run: sh packaging/mac-keychain.sh remove
       - uses: actions/upload-artifact@v4
         if: github.ref_type == 'tag'   # a dry run hands out nothing signed
-        with: { name: bae-addon-dist, path: dist/* }
+        with: { name: bae-addon-dist, path: dist/*, overwrite: true }   # a rerun, after the release below failed, has it already
       - name: The release   # last: a rerun of this job signs again, and those files would be others
         if: github.ref_type == 'tag'
         env:
