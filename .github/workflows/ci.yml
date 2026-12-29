@@ -31,29 +31,16 @@ jobs:
       - run: cargo build --release --locked && sh tests/run.sh target/release/libbae_ffi.so
 
   scope:
-    uses: etaaudio/eta-protocol/.github/workflows/mac-scope.yml@6fdc4ab3161a7bb0052effe31c7b622aceda0b59
+    uses: etaaudio/eta-protocol/.github/workflows/mac-scope.yml@1f06f412737d87e0d76a5b7bf5c0ddad85b7d281
     with: { ignore: '*.md .github/workflows/[!c]*' }
   # Ad hoc signed, and the signing scripts with a throwaway key that, like ETA's, only codesign may use. release.yml signs with ETA's own, on our Mac.
   macos-hosted:
     needs: scope
-    # GitHub's Intel Macs: its arm64 ones are often all taken, and jobs that wait for one also hold up our others. If none comes within
-    # 10 minutes, ci-mac-again.yml asks for the other kind.
+    # GitHub's Intel Macs: its arm64 ones are often all taken, and jobs that wait for one also hold up our others: they
+    # have ci-apple-silicon.yml. If no Intel one comes within 10 minutes, ci-mac-again.yml asks for the other kind.
     if: ${{ !cancelled() && needs.scope.outputs.mac != 'false' }}
     name: macOS (GitHub-hosted)
     runs-on: ${{ contains('1 3 5 7 9 11', github.run_attempt) && 'macos-15-intel' || 'macos-26-intel' }}
-    timeout-minutes: 60
-    env: { DEVELOPER_DIR: /Applications/Xcode_26.3.app }   # on both
-    steps:
-      - uses: actions/checkout@v5
-        with: { ref: '${{ inputs.ref }}' }
-      - run: sh packaging/mac-build.sh && sh tests/run.sh dist/libbae_ffi.dylib
-      - run: sh tests/sign_test.sh dist
-        timeout-minutes: 5   # a keychain that asks would wait for ever
-
-  macos-arm64:   # the same tests as Apple Silicon programs, which an Intel Mac can't run
-    needs: macos-hosted   # after it, so that this one's wait for a machine doesn't hold it up
-    name: macOS (Apple Silicon)
-    runs-on: ${{ contains('1 3 5 7 9 11', github.run_attempt) && 'macos-26' || 'macos-15' }}
     timeout-minutes: 60
     env: { DEVELOPER_DIR: /Applications/Xcode_26.3.app }   # on both
     steps:
