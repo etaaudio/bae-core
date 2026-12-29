@@ -41,7 +41,7 @@ jobs:
       branch: ${{ vars.UPDATE_BRANCH || 'main' }}
       sha: ${{ needs.look.outputs.sha }}
       test: ${{ needs.test.result }}
-      wait-for-mac: false   # ci.yml ran the Mac tests already, on our own Mac, as part of test
+      wait-for-mac: false   # ci.yml ran the Mac tests already as part of test: on GitHub's Mac, and on our own once ETA_MAC is set
 
   wake:   # a push by github.token starts no workflow, so the projects that link this one are woken here
     needs: land

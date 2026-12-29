@@ -1,6 +1,7 @@
 #!/bin/sh
 # packaging/sums.sh signs and packaging/verify.sh checks, with a throwaway key on a GitHub-hosted Mac.
-# It makes a keychain, so it never runs anywhere else (not on our own Mac, which has ETA's key).
+# It makes a keychain, so it never runs anywhere else (not on our own Mac, which has ETA's key). Like ETA's keychain there,
+# the key lets codesign use it and no other program: `security cms` would wait on a prompt.
 #   sh tests/sign_test.sh dist
 # SPDX-License-Identifier: MPL-2.0
 set -eu
@@ -14,11 +15,12 @@ echo throwaway > "$k/password"
     -addext keyUsage=critical,digitalSignature -addext extendedKeyUsage=codeSigning -keyout "$k/key" -out "$k/cert" 2>/dev/null
 /usr/bin/openssl pkcs12 -export -inkey "$k/key" -in "$k/cert" -passout pass:throwaway -out "$k/id.p12"
 security create-keychain -p throwaway "$k/eta.keychain-db"
-security import "$k/id.p12" -k "$k/eta.keychain-db" -P throwaway -A
+security import "$k/id.p12" -k "$k/eta.keychain-db" -P throwaway -T /usr/bin/codesign
 security set-key-partition-list -S apple-tool:,apple: -s -k throwaway "$k/eta.keychain-db" >/dev/null
 fp=$(/usr/bin/openssl x509 -in "$k/cert" -noout -fingerprint -sha256 | sed 's/.*=//')
 
-ETA_SIGNING=$k sh "$top/packaging/sums.sh" "$files"
+got=$(ETA_SIGNING=$k sh "$top/packaging/sums.sh" "$files")
+[ "$got" = "$fp" ] || { echo "FAIL: sums.sh says the signer is $got, not $fp"; exit 1; }
 sh "$top/packaging/verify.sh" "$files" "$fp"
 echo "ok: signed and verified"
 if sh "$top/packaging/verify.sh" "$files" 00:11 2>/dev/null; then echo "FAIL: another signer passed"; exit 1; fi
