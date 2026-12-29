@@ -1,4 +1,4 @@
-# A v* tag: the macOS dylib signed with ETA's key and the Windows DLL, both tested, attached to the tag's release with the
+# A v* tag: the macOS dylib signed with ETA's key and the Windows DLL, attached once the tag's tests passed to its release with the
 # headers, SHA256SUMS and SHA256SUMS.sig (ETA's signature of it, which ETA Player checks on Windows). A prerelease when the
 # tag has a "-" (v0.1.0-beta.1) or is 0.x: until 1.0 the add-on API may still change, so no 0.x is the latest release.
 # SPDX-License-Identifier: MPL-2.0
@@ -29,10 +29,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: bae-addon-windows, path: dist/bae_ffi.dll }
 
-  # Our own Mac: ETA's key is there, and only there.
+  macos:   # tested here on both chips, not on our own Mac: that one only builds and signs. No release without both
+    name: Tests on ${{ matrix.os }}
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-26] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: sh packaging/mac-build.sh && sh tests/run.sh dist/libbae_ffi.dylib
+
+  # Our own Mac: ETA's key is there, and only there. No tests run on it.
   release:
     name: Sign and release (our own Mac)
-    needs: windows
+    needs: [windows, macos]
     runs-on: [self-hosted, macOS, ARM64, eta-mac]
     permissions: { contents: write }
     outputs:
@@ -49,10 +58,9 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           pre=false; case $GITHUB_REF_NAME in v0.*|*-*) pre=true ;; esac
           echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
-      - name: Signed universal dylib and every test
+      - name: Signed universal dylib
         run: |
-          mkdir -p "$HOME/Library/Caches/eta-mac-updates"
-          lockf -k "$HOME/Library/Caches/eta-mac-updates/lock" nice -n 15 sh -c 'sh packaging/mac-build.sh && sh tests/run.sh dist/libbae_ffi.dylib'
+          nice -n 15 sh packaging/mac-build.sh
           codesign -dvv dist/libbae_ffi.dylib 2>&1 | grep -x 'Authority=ETA Audio' || { echo "::error::not signed with ETA's key"; exit 1; }
       - uses: actions/download-artifact@v5
         with: { name: bae-addon-windows, path: dist }
