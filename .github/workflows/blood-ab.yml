@@ -42,12 +42,16 @@ jobs:
         shell: bash
         run: |
           set -eu
-          curl -fsSL -o /tmp/blood.zip https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-windows-x86_64.zip
-          echo "99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb  /tmp/blood.zip" | sha256sum -c
+          curl -fsSL -o blood.zip https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-windows-x86_64.zip
+          echo "99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb  blood.zip" | sha256sum -c
           mkdir -p "$HOME/.blood"
-          powershell -NoProfile -Command "Expand-Archive -Force /tmp/blood.zip $HOME/.blood"
+          zip=$(cygpath -w "$PWD/blood.zip")
+          dest=$(cygpath -w "$HOME/.blood")
+          powershell -NoProfile -Command "Expand-Archive -Force '$zip' '$dest'"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
           echo "BLOOD_STD_STORE=$HOME/.blood/share/blood/std-store" >> "$GITHUB_ENV"
+          command -v clang
+          command -v lld-link
       - run: blood --version
       - run: CC=clang BLOOD=1 sh tests/fft_ab.sh
 
