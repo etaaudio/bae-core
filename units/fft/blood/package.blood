@@ -1,0 +1,6 @@
+Package {
+    name: "bae_fft"
+    version: "0.1.0"
+    toolchain: "0.0.26"
+    ffi: Ffi { symbols: ["bae_fft_*"] }
+}

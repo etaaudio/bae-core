@@ -11,6 +11,8 @@ mod conv;
 #[cfg(test)]
 mod safety;
 #[cfg(test)]
+mod fft;
+#[cfg(test)]
 mod alias;
 
 use conv::{Channels, Ir, Shaping};
