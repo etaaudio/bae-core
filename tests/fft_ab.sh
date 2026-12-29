@@ -45,6 +45,10 @@ import_lib() {
     echo "$lib"
 }
 
+win_path() {
+    cygpath -w "$1"
+}
+
 link_host() {
     lib=$1
     out=$2
@@ -52,9 +56,15 @@ link_host() {
     shift 3
     if [ "$windows" = 1 ]; then
         implib=$(import_lib "$lib" "$@")
+        # Clang on Windows writes the .exe beside the -o path. Name that file explicitly.
         # shellcheck disable=SC2086
-        "$cc" -std=c11 -O2 $defs -Iinclude tests/fft_host.c "$implib" $math -o "$out"
+        "$cc" -std=c11 -O2 $defs -Iinclude tests/fft_host.c "$(win_path "$implib")" $math -o "$(win_path "$out.exe")"
         cp "$lib" "$work/"
+        if [ ! -f "$out.exe" ]; then
+            echo "Windows host missing: $out.exe" >&2
+            ls -la "$work" >&2
+            exit 1
+        fi
     else
         # shellcheck disable=SC2086
         "$cc" -std=c11 -O2 $defs -Iinclude tests/fft_host.c "$lib" $math -o "$out"
@@ -179,5 +189,12 @@ echo "rust fft16384 $(median_range $rust_ns)"
 echo "blood fft16384 $(median_range $blood_ns)"
 
 # shellcheck disable=SC2086
-"$cc" -std=c11 -O2 tests/fft_cmp.c $math -o "$work/fft_cmp"
-"$work/fft_cmp" "$work/rust.bin" "$work/blood.bin" 1e-9
+if [ "$windows" = 1 ]; then
+    # shellcheck disable=SC2086
+    "$cc" -std=c11 -O2 tests/fft_cmp.c $math -o "$(win_path "$work/fft_cmp.exe")"
+    "$work/fft_cmp.exe" "$work/rust.bin" "$work/blood.bin" 1e-9
+else
+    # shellcheck disable=SC2086
+    "$cc" -std=c11 -O2 tests/fft_cmp.c $math -o "$work/fft_cmp"
+    "$work/fft_cmp" "$work/rust.bin" "$work/blood.bin" 1e-9
+fi

@@ -55,7 +55,7 @@ jobs:
           dest=$(cygpath -w "$HOME/.blood")
           powershell -NoProfile -Command "Expand-Archive -Force '$zip' '$dest'"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-          echo "BLOOD_STD_STORE=$HOME/.blood/share/blood/std-store" >> "$GITHUB_ENV"
+          echo "BLOOD_STD_STORE=$(cygpath -w "$HOME/.blood/share/blood/std-store")" >> "$GITHUB_ENV"
       - run: blood --version
       - run: CC=clang BLOOD=1 sh tests/fft_ab.sh
 
