@@ -6,7 +6,7 @@
 #     uses: etaaudio/bae-core/.github/workflows/publish-addon.yml@main
 #     with:
 #       addon: bae-core            # the tag becomes <addon>-v<version>, e.g. bae-core-v0.1.0
-#       version: 0.1.0
+#       version: 0.1.0             # the tag's own, so a beta is 0.1.0-beta.1. A release that exists is never replaced
 #       artifact: bae-addon-dist   # an artifact of this run holding the binaries, SHA256SUMS and SHA256SUMS.sig
 #     secrets:
 #       PARTS_APP_KEY: ${{ secrets.PARTS_APP_KEY }}
@@ -34,6 +34,12 @@ jobs:
     name: Publish to eta-addons
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v5   # packaging/publish.sh; the caller may be another repository
+        with:
+          repository: etaaudio/bae-core
+          ref: ${{ github.repository == 'etaaudio/bae-core' && github.sha || 'main' }}
+          path: tools
+          persist-credentials: false
       - uses: actions/download-artifact@v5
         with: { name: '${{ inputs.artifact }}', path: dist }
       - name: The files are there and signed
@@ -52,11 +58,10 @@ jobs:
       - name: The release in eta-addons
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          TAG: ${{ inputs.addon }}-v${{ inputs.version }}
+          ADDON: ${{ inputs.addon }}
+          VERSION: ${{ inputs.version }}
           PRE: ${{ inputs.prerelease }}
         run: |
           pre=; [ "$PRE" = true ] && pre=--prerelease
-          gh release view "$TAG" -R etaaudio/eta-addons >/dev/null 2>&1 ||
-            gh release create "$TAG" -R etaaudio/eta-addons $pre --target main --title "$TAG" \
-              --notes "Signed ${{ inputs.addon }} ${{ inputs.version }} from ${GITHUB_REPOSITORY}. Check it with SHA256SUMS and SHA256SUMS.sig; see the README."
-          gh release upload "$TAG" -R etaaudio/eta-addons dist/* --clobber
+          sh tools/packaging/publish.sh etaaudio/eta-addons "$ADDON-v$VERSION" dist --target main $pre --title "$ADDON-v$VERSION" \
+            --notes "Signed $ADDON $VERSION from $GITHUB_REPOSITORY. Check it with SHA256SUMS and SHA256SUMS.sig; see the README."
