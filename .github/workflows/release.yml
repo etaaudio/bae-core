@@ -35,7 +35,7 @@ jobs:
 
   macos:   # tested here. The arm64 half is compiled, not run
     name: Tests on an Intel Mac
-    runs-on: ${{ contains('1 3 5 7 9 11', github.run_attempt) && 'macos-15-intel' || 'macos-26-intel' }}
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
